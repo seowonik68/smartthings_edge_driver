@@ -30,13 +30,26 @@ local KNOB_MANUFACTURERS = {
   ["_TZ3000_qja6nq5z"] = true
 }
 
+-- These fingerprints' hardware only ever reports a single click or a
+-- double click, so "held" (and the 3x/4x taps the button capability also
+-- implies) is left out of supportedButtonValues to keep the automation
+-- UI free of actions the device can never trigger.
+local TWO_ACTION_MANUFACTURERS = {
+  ["_TZ3000_wkai4ga5"] = true
+}
+
 local STANDARD_BUTTON_VALUES = { "pushed", "double", "held" }
+local TWO_ACTION_BUTTON_VALUES = { "pushed", "double" }
 local KNOB_BUTTON_VALUES = { "pushed", "double", "held", "up", "down", "up_hold", "down_hold" }
 
 local PowerConfiguration = zcl_clusters.PowerConfiguration
 
 local function is_knob(device)
   return KNOB_MANUFACTURERS[device:get_manufacturer()] == true
+end
+
+local function is_two_action(device)
+  return TWO_ACTION_MANUFACTURERS[device:get_manufacturer()] == true
 end
 
 local function get_zcl_body(zb_rx)
@@ -171,6 +184,10 @@ local button_handler = function(driver, device, zb_rx)
   -- 00: click, 01: double click, 02: held
   -- The same as "zb_rx.body.zcl_body.body_bytes:byte(1)" -- it will return decimal value
   local click_type = button_utils.byte_at(zcl_body.body_bytes)
+  if click_type == 2 and is_two_action(device) then
+    -- held is not in this device's supportedButtonValues
+    return
+  end
   button_utils.emit_state_change(device, component_id, button_utils.standard_button_event(click_type))
 end
 
@@ -179,7 +196,12 @@ local device_added = function(driver, device)
   device:send(zcl_clusters.Groups.server.commands.RemoveAllGroups(device))
 
   -- knob manufacturer check
-  local supported_values = is_knob(device) and KNOB_BUTTON_VALUES or STANDARD_BUTTON_VALUES
+  local supported_values = STANDARD_BUTTON_VALUES
+  if is_knob(device) then
+    supported_values = KNOB_BUTTON_VALUES
+  elseif is_two_action(device) then
+    supported_values = TWO_ACTION_BUTTON_VALUES
+  end
   button_utils.initialize_button_components(device, supported_values)
 end
 
